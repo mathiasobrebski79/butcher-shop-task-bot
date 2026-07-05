@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Gestionnaire de tâches</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, sans-serif; background: #f4f6f9; color: #333; display: flex; height: 100vh; }
+
+    /* --- Chatbot --- */
+    #chat-panel {
+      width: 380px; min-width: 320px; background: #fff;
+      border-right: 1px solid #ddd; display: flex; flex-direction: column;
+    }
+    #chat-header { padding: 16px; background: #4f46e5; color: white; font-weight: 600; font-size: 1rem; }
+    #chat-messages {
+      flex: 1; overflow-y: auto; padding: 16px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .msg { max-width: 90%; padding: 10px 14px; border-radius: 16px; font-size: 0.9rem; line-height: 1.4; }
+    .msg.user   { background: #4f46e5; color: white; align-self: flex-end; border-bottom-right-radius: 4px; }
+    .msg.bot    { background: #f0f0f0; color: #333; align-self: flex-start; border-bottom-left-radius: 4px; }
+    .msg.system { background: #fef3c7; color: #92400e; align-self: center; font-size: 0.8rem; }
+
+    #chat-input-area {
+      display: flex; gap: 8px; padding: 12px; border-top: 1px solid #eee;
+      align-items: center;
+    }
+    #chat-input {
+      flex: 1; padding: 10px 14px; border: 1px solid #ddd;
+      border-radius: 20px; font-size: 0.9rem; outline: none;
+    }
+    #chat-input:focus { border-color: #4f46e5; }
+
+    #send-btn {
+      padding: 10px 16px; background: #4f46e5; color: white;
+      border: none; border-radius: 20px; cursor: pointer; font-size: 0.9rem;
+    }
+    #send-btn:hover { background: #4338ca; }
+    #send-btn:disabled { background: #aaa; cursor: not-allowed; }
+
+    /* Bouton micro */
+    #mic-btn {
+      width: 40px; height: 40px; border-radius: 50%;
+      border: none; cursor: pointer; font-size: 1.1rem;
+      display: flex; align-items: center; justify-content: center;
+      background: #f0f0f0; transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    #mic-btn:hover   { background: #e0e0e0; }
+    #mic-btn.recording { background: #fee2e2; animation: pulse 1s infinite; }
+    #mic-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.4); }
+      50%       { box-shadow: 0 0 0 6px rgba(239,68,68,0); }
+    }
+
+    /* --- Dashboard --- */
+    #dashboard { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+    #dash-header {
+      padding: 16px 24px; background: white; border-bottom: 1px solid #ddd;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    #dash-header h1 { font-size: 1.2rem; color: #1e1b4b; }
+    #refresh-btn {
+      padding: 8px 16px; background: #f0f0f0; border: 1px solid #ddd;
+      border-radius: 8px; cursor: pointer; font-size: 0.85rem;
+    }
+    #refresh-btn:hover { background: #e0e0e0; }
+    #table-container { flex: 1; overflow: auto; padding: 24px; }
+    table { width: 100%; border-collapse: collapse; background: white; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+    th { background: #4f46e5; color: white; padding: 12px 16px; text-align: left; font-weight: 500; font-size: 0.85rem; }
+    td { padding: 12px 16px; border-bottom: 1px solid #f0f0f0; font-size: 0.875rem; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fafafa; }
+    tr.overdue td { background: #fff1f1; color: #991b1b; }
+    tr.overdue:hover td { background: #ffe4e4; }
+    tr.overdue .badge { background: #fecaca; color: #991b1b; }
+    tr.due-today td { background: #fff7ed; color: #9a3412; }
+    tr.due-today:hover td { background: #ffedd5; }
+    tr.due-today .badge { background: #fed7aa; color: #9a3412; }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; }
+    .badge.a-faire  { background: #fef3c7; color: #92400e; }
+    .badge.en-cours { background: #dbeafe; color: #1e40af; }
+    .badge.termine  { background: #d1fae5; color: #065f46; }
+    #no-tasks { text-align: center; color: #aaa; padding: 60px; font-size: 1rem; }
+  </style>
+</head>
+<body>
+
+<!-- CHATBOT -->
+<div id="chat-panel">
+  <div id="chat-header">🤖 Assistant tâches</div>
+  <div id="chat-messages">
+    <div class="msg system">Tape ou dicte ce que tu veux faire ! Ex : "Crée une tâche pour Alice", "Montre les tâches en cours"</div>
+  </div>
+  <div id="chat-input-area">
+    <button id="mic-btn" title="Maintenir pour dicter">🎤</button>
+    <input id="chat-input" placeholder="Tape ou dicte ton message..." />
+    <button id="send-btn">Envoyer</button>
+  </div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard">
+  <div id="dash-header">
+    <h1>📋 Tableau des tâches</h1>
+    <button id="refresh-btn">🔄 Actualiser</button>
+  </div>
+  <div id="table-container">
+    <table id="tasks-table">
+      <thead>
+        <tr>
+          <th>ID</th><th>Titre</th><th>Description</th>
+          <th>Assigné à</th><th>Statut</th><th>Échéance</th><th>Créé le</th>
+        </tr>
+      </thead>
+      <tbody id="tasks-body">
+        <tr><td colspan="7" id="no-tasks">Chargement...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  const chatMessages = document.getElementById('chat-messages');
+  const chatInput    = document.getElementById('chat-input');
+  const sendBtn      = document.getElementById('send-btn');
+  const micBtn       = document.getElementById('mic-btn');
+  const tasksBody    = document.getElementById('tasks-body');
+  const history      = [];
+
+  // ---- Affichage des messages ----
+  function addMsg(text, role) {
+    const div = document.createElement('div');
+    div.className = `msg ${role}`;
+    div.textContent = text;
+    chatMessages.appendChild(div);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  // ---- Tableau des tâches ----
+  function badgeClass(status) {
+    if (status === 'en cours') return 'en-cours';
+    if (status === 'terminé')  return 'termine';
+    return 'a-faire';
+  }
+
+  async function loadTasks() {
+    const res = await fetch('/tasks');
+    const tasks = await res.json();
+    tasksBody.innerHTML = '';
+    if (!tasks.length) {
+      tasksBody.innerHTML = '<tr><td colspan="7" id="no-tasks">Aucune tâche pour l\'instant</td></tr>';
+      return;
+    }
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    tasks.forEach(t => {
+      const tr = document.createElement('tr');
+
+      // Vérifie si la date d'échéance est dépassée (format JJ/MM/AAAA)
+      if (t.due_date && t.status !== 'terminé') {
+        const [day, month, year] = t.due_date.split('/');
+        if (day && month && year) {
+          const due = new Date(year, month - 1, day);
+          if (due.getTime() === today.getTime()) tr.classList.add('due-today');
+          else if (due < today) tr.classList.add('overdue');
+        }
+      }
+
+      tr.innerHTML = `
+        <td>${t.id}</td>
+        <td><strong>${t.title}</strong></td>
+        <td>${t.description || '—'}</td>
+        <td>${t.assigned_to || '—'}</td>
+        <td><span class="badge ${badgeClass(t.status)}">${t.status}</span></td>
+        <td>${t.due_date || '—'}</td>
+        <td>${t.created_at}</td>
+      `;
+      tasksBody.appendChild(tr);
+    });
+  }
+
+  // ---- Envoi d'un message texte ----
+  async function sendMessage() {
+    const text = chatInput.value.trim();
+    if (!text) return;
+
+    chatInput.value = '';
+    sendBtn.disabled = true;
+    addMsg(text, 'user');
+    history.push({ role: 'user', content: text });
+
+    try {
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: history }),
+      });
+      const data = await res.json();
+      addMsg(data.reply, 'bot');
+      history.push({ role: 'assistant', content: data.reply });
+      await loadTasks();
+    } catch {
+      addMsg('Erreur de connexion au serveur.', 'system');
+    } finally {
+      sendBtn.disabled = false;
+      chatInput.focus();
+    }
+  }
+
+  // ---- Enregistrement audio et transcription ----
+  let mediaRecorder = null;
+  let audioChunks   = [];
+  let isRecording   = false;
+
+  async function startRecording() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaRecorder = new MediaRecorder(stream);
+      audioChunks = [];
+
+      mediaRecorder.ondataavailable = e => {
+        if (e.data.size > 0) audioChunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = async () => {
+        // Arrêt du flux micro
+        stream.getTracks().forEach(t => t.stop());
+
+        const blob = new Blob(audioChunks, { type: 'audio/webm' });
+        micBtn.textContent = '⏳';
+        micBtn.disabled = true;
+
+        try {
+          const formData = new FormData();
+          formData.append('file', blob, 'audio.webm');
+
+          const res = await fetch('/transcribe', { method: 'POST', body: formData });
+          const data = await res.json();
+
+          if (data.text && data.text.trim()) {
+            chatInput.value = data.text.trim();
+            chatInput.focus();
+            // On envoie automatiquement après transcription
+            sendMessage();
+          } else {
+            addMsg('Transcription vide, réessaie.', 'system');
+          }
+        } catch {
+          addMsg('Erreur lors de la transcription.', 'system');
+        } finally {
+          micBtn.textContent = '🎤';
+          micBtn.disabled = false;
+        }
+      };
+
+      mediaRecorder.start();
+      isRecording = true;
+      micBtn.classList.add('recording');
+      micBtn.textContent = '⏹';
+
+    } catch (err) {
+      addMsg('Accès au micro refusé ou indisponible.', 'system');
+    }
+  }
+
+  function stopRecording() {
+    if (mediaRecorder && isRecording) {
+      mediaRecorder.stop();
+      isRecording = false;
+      micBtn.classList.remove('recording');
+    }
+  }
+
+  // Clic simple : bascule enregistrement on/off
+  micBtn.addEventListener('click', () => {
+    if (!isRecording) {
+      startRecording();
+    } else {
+      stopRecording();
+    }
+  });
+
+  // ---- Raccourcis clavier ----
+  sendBtn.addEventListener('click', sendMessage);
+  chatInput.addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
+  document.getElementById('refresh-btn').addEventListener('click', loadTasks);
+
+  loadTasks();
+</script>
+</body>
+</html>
