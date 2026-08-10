@@ -1,10 +1,19 @@
-import ollama
+import os
 import json
+from datetime import datetime
+from groq import Groq
 from sqlalchemy.orm import Session
 from models import Task
-from datetime import datetime
 
-# Définition des outils (même format OpenAI, compatible Ollama)
+# Client Groq pour le chat (séparé du client utilisé pour la transcription dans main.py,
+# mais utilise la même clé d'API GROQ_API_KEY)
+groq_client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
+
+# Modèle Groq avec support des tool calls.
+# Alternatives possibles : "llama-3.1-8b-instant" (plus rapide, moins précis)
+MODEL = "llama-3.3-70b-versatile"
+
+# Définition des outils (format OpenAI/Groq)
 TOOLS = [
     {
         "type": "function",
@@ -142,29 +151,46 @@ def chat(messages: list, db: Session) -> str:
     full_messages = [{"role": "system", "content": get_system_prompt()}] + messages
 
     while True:
-        response = ollama.chat(
-            model="llama3.2",
+        response = groq_client.chat.completions.create(
+            model=MODEL,
             messages=full_messages,
             tools=TOOLS,
+            tool_choice="auto",
         )
 
-        message = response["message"]
+        message = response.choices[0].message
 
-        if message.get("tool_calls"):
-            full_messages.append({"role": "assistant", "content": "", "tool_calls": message["tool_calls"]})
+        if message.tool_calls:
+            # On réinjecte le message assistant (avec ses tool_calls) dans l'historique
+            full_messages.append({
+                "role": "assistant",
+                "content": message.content or "",
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.function.name,
+                            "arguments": tc.function.arguments,
+                        },
+                    }
+                    for tc in message.tool_calls
+                ],
+            })
 
-            for tool_call in message["tool_calls"]:
-                tool_name  = tool_call["function"]["name"]
-                tool_input = tool_call["function"]["arguments"]
-                if isinstance(tool_input, str):
-                    tool_input = json.loads(tool_input)
+            for tool_call in message.tool_calls:
+                tool_name = tool_call.function.name
+                tool_input = json.loads(tool_call.function.arguments)
 
                 result = execute_tool(tool_name, tool_input, db)
 
+                # Groq (comme OpenAI) exige un tool_call_id pour relier
+                # la réponse de l'outil à l'appel correspondant
                 full_messages.append({
-                    "role":    "tool",
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
                     "content": result,
                 })
 
         else:
-            return message.get("content", "")
+            return message.content or ""

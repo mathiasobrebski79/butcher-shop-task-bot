@@ -1,7 +1,3 @@
-Depuis ollama.com, installe Ollama, puis :
-ollama pull llama3.2
-Lancer Ollama (dans un terminal séparé, il doit tourner en arrière-plan)
-ollama serve
 
 
 $env:GROQ_API_KEY="gsk_..."
